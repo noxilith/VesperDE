@@ -1349,12 +1349,28 @@ impl Bar {
                 let _ = tx.send(dbus::Dbus::Wifi(popup::connect_with_wifi_tool_and_tell(&ssid, &pass)));
                 return;
             }
-            let mut args = vec!["device", "wifi", "connect", &ssid, "password", &pass];
-            if hidden {
-                // not in the scan results (a phone hotspot that is off the list, a network that hides its name): join it by name
-                args.extend(["hidden", "yes"]);
-            }
-            let out = std::process::Command::new("nmcli").args(args).output();
+            // A name typed under "Other network" may well be in the scan (an iPhone hotspot is): then it joins like any other.
+            let visible = std::process::Command::new("nmcli")
+                .args(["-t", "-f", "SSID", "device", "wifi", "list", "--rescan", "no"])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.replace("\\:", ":") == ssid))
+                .unwrap_or(false);
+            let out = if hidden && !visible {
+                // Not in the scan (a name that is hidden). nmcli cannot work out the security of a name it cannot see
+                // (`wifi connect ... hidden yes` fails with "key-mgmt: property is missing"), so make the profile and bring it up.
+                let add = std::process::Command::new("nmcli")
+                    .args([
+                        "connection", "add", "type", "wifi", "con-name", &ssid, "ssid", &ssid, "802-11-wireless.hidden", "yes",
+                        "802-11-wireless-security.key-mgmt", "wpa-psk", "802-11-wireless-security.psk", &pass,
+                    ])
+                    .output();
+                match add {
+                    Ok(o) if o.status.success() => std::process::Command::new("nmcli").args(["connection", "up", "id", &ssid]).output(),
+                    other => other,
+                }
+            } else {
+                std::process::Command::new("nmcli").args(["device", "wifi", "connect", &ssid, "password", &pass]).output()
+            };
             let res = match out {
                 Ok(o) if o.status.success() => Ok(()),
                 Ok(o) => {

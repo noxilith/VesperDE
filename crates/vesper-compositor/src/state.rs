@@ -242,6 +242,7 @@ impl Vesper {
             seat.add_keyboard(Default::default(), input.repeat_delay, input.repeat_rate).unwrap();
         }
         seat.add_pointer();
+        seat.add_touch();
 
         let socket_name = Self::init_wayland_listener(display, event_loop);
         let display_handle_for_new = dh.clone();

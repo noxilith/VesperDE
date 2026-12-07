@@ -156,6 +156,53 @@ impl Vesper {
                 }
                 self.move_pointer(pos, event.time_msec());
             }
+            // A touchscreen: a finger goes to the window under it (and focuses it), like a pointer that clicks and drags there.
+            InputEvent::TouchDown { event } => {
+                use smithay::backend::input::TouchEvent;
+                let Some(geo) = self.output_geometry() else { return };
+                let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
+                let under = self.surface_under(pos);
+                if !self.locked() && !self.keyboard_on_layer() {
+                    self.focus_under(pos, under.as_ref().is_some_and(|(s, _)| self.is_layer_surface(s)));
+                }
+                if let Some(touch) = self.seat.get_touch() {
+                    touch.down(
+                        self,
+                        under,
+                        &smithay::input::touch::DownEvent {
+                            slot: event.slot(),
+                            location: pos,
+                            serial: SERIAL_COUNTER.next_serial(),
+                            time: event.time_msec(),
+                        },
+                    );
+                }
+            }
+            InputEvent::TouchMotion { event } => {
+                use smithay::backend::input::TouchEvent;
+                let Some(geo) = self.output_geometry() else { return };
+                let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
+                let under = self.surface_under(pos);
+                if let Some(touch) = self.seat.get_touch() {
+                    touch.motion(self, under, &smithay::input::touch::MotionEvent { slot: event.slot(), location: pos, time: event.time_msec() });
+                }
+            }
+            InputEvent::TouchUp { event } => {
+                use smithay::backend::input::TouchEvent;
+                if let Some(touch) = self.seat.get_touch() {
+                    touch.up(self, &smithay::input::touch::UpEvent { slot: event.slot(), serial: SERIAL_COUNTER.next_serial(), time: event.time_msec() });
+                }
+            }
+            InputEvent::TouchCancel { .. } => {
+                if let Some(touch) = self.seat.get_touch() {
+                    touch.cancel(self);
+                }
+            }
+            InputEvent::TouchFrame { .. } => {
+                if let Some(touch) = self.seat.get_touch() {
+                    touch.frame(self);
+                }
+            }
             InputEvent::PointerButton { event } => self.on_button::<I>(event),
             InputEvent::PointerAxis { event } => self.on_axis::<I>(event),
             InputEvent::GestureSwipeBegin { event } => {
